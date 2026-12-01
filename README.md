@@ -17,7 +17,7 @@ All packages require **Node ≥ 22.2** (`engines`; the first 22 with `zlib.crc32
 
 | Example | What it shows |
 | --- | --- |
-| [`examples/mortgage`](examples/mortgage) | End-to-end server-to-server demo: a mortgage-app backend (payer, `x402-server-sdk`) pays a credit bureau (merchant, `x402-express`) per credit-score pull over Canton Coin, with a small UI. Configurable for LocalNet / DevNet / MainNet. |
+| [`examples/mortgage`](examples/mortgage) | End-to-end server-to-server demo: a mortgage-app backend (payer, `x402-server-sdk`) pays a credit bureau (merchant, `x402-express`) per credit-score pull in Canton Coin or USDCx, with a small UI. Configurable for LocalNet / DevNet / MainNet. |
 
 ## Development
 
