@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-export const GROUPS = ["Picture", "Page", "Sound", "Words", "Link", "Fact", "Convert"] as const;
+export const GROUPS = ["Picture", "Page", "Sound", "Words", "Link", "Fact", "Convert", "Pay", "Ledger"] as const;
 export type Group = (typeof GROUPS)[number];
 
 export type Via = "Finger" | "Call" | "Both";
@@ -93,6 +93,8 @@ export const TOOLS: readonly Tool[] = [
   tool("phone.parse", "Fact", "Call", "a phone number", "country, type, E.164", 1),
   tool("iban.parse", "Fact", "Both", "an IBAN", "country, bank, checksum", 1),
   tool("vat.check", "Fact", "Call", "a VAT id", "valid, and the registered name", 3),
+  tool("company.lookup", "Fact", "Call", "a legal name or registry number", "legal name, status, LEI, and registered address", 4),
+  tool("ubo.list", "Fact", "Call", "a legal name or LEI", "beneficial owners, with country and ownership percent", 4),
   tool("vin.decode", "Fact", "Both", "a VIN", "make, model, year, plant", 2),
   tool("isbn.book", "Fact", "Both", "an ISBN", "title, author, year", 2),
   tool("ean.product", "Fact", "Both", "a barcode number", "the product name", 2),
@@ -111,6 +113,16 @@ export const TOOLS: readonly Tool[] = [
   tool("units.convert", "Convert", "Both", "a quantity and a target unit", "the quantity", 1),
   tool("mime.sniff", "Convert", "Call", "bytes", "media type", 1),
   tool("ics.events", "Convert", "Call", "an iCalendar snippet", "the events", 1),
+
+  tool("invoice.read", "Pay", "Call", "an invoice", "supplier, VAT id, IBAN, amount, currency, reference, and due date", 5),
+  tool("payee.match", "Pay", "Call", "an account-holder name and an IBAN", "match, close match, or no match", 2),
+  tool("sanctions.screen", "Pay", "Call", "a name and a country", "clear or hit, and the list that matched", 4),
+  tool("balance.read", "Pay", "Call", "an account id", "available amount and currency", 1),
+  tool("payment.instruct", "Pay", "Call", "a creditor, an amount, a currency, and a reference", "a payment id and accepted status", 2),
+
+  tool("transfer.status", "Ledger", "Call", "a transfer id", "pending, settled, or failed, with amount, sender, and receiver", 2),
+  tool("settlement.match", "Ledger", "Call", "an expected amount, instrument, and reference, plus a transfer", "matched, short, or unmatched", 2),
+  tool("holding.read", "Ledger", "Call", "a party and an instrument", "the quantity held", 1),
 
   tool("bulk.25", "Fact", "Call", "prepaid pack id 25", "twenty-five calls on your account", 10),
   tool("bulk.100", "Fact", "Call", "prepaid pack id 100", "one hundred calls on your account", 35),
@@ -136,4 +148,8 @@ export const NEEDS_OTHER: ReadonlySet<string> = new Set([
   "pdf.rotate",
   "svg.png",
   "url.shot",
+  "payee.match",
+  "payment.instruct",
+  "settlement.match",
+  "holding.read",
 ]);

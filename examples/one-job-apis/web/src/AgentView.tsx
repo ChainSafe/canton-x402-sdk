@@ -54,7 +54,8 @@ export function AgentStage({
     setAnswer(null);
     setSpent(0);
     setError(null);
-  }, [task?.id]);
+    if (planCost > 0) setBudget((current) => Math.min(maxBudget, Math.max(current, planCost)));
+  }, [task?.id, planCost, maxBudget]);
 
   useEffect(() => onBusy(busy), [busy, onBusy]);
 
@@ -345,7 +346,7 @@ export function OwnerSheet({ open, onClose }: { open: boolean; onClose: () => vo
           Agents find the price in the response. Nobody signs up.
         </p>
         <p className="owner-note">
-          Shortened from <code>examples/one-job-apis/api/src/app.ts</code>, which prices all seventy jobs from the
+          Shortened from <code>examples/one-job-apis/api/src/app.ts</code>, which prices every job from the
           catalog.
         </p>
       </div>

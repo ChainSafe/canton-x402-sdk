@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The seventy one-job tools, and which of them this demo actually runs.",
+  "description": "The one-job catalog: tool, price, and who buys it.",
   "exports": {
     ".": "./src/index.ts"
   },

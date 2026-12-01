@@ -3,6 +3,18 @@
 import type { JobInput } from "../../input.ts";
 import { icsEvents } from "./convert-extra.ts";
 import {
+  balanceRead,
+  companyLookup,
+  holdingRead,
+  invoiceRead,
+  payeeMatch,
+  paymentInstruct,
+  sanctionsScreen,
+  settlementMatch,
+  transferStatus,
+  uboList,
+} from "./finance.ts";
+import {
   certExpiry,
   dnsLookup,
   domainExpiry,
@@ -126,4 +138,15 @@ export const RUNNERS: Record<string, Runner> = {
   "ip.country": ipCountry,
 
   "ics.events": icsEvents,
+
+  "invoice.read": invoiceRead,
+  "payee.match": payeeMatch,
+  "sanctions.screen": sanctionsScreen,
+  "company.lookup": companyLookup,
+  "ubo.list": uboList,
+  "balance.read": balanceRead,
+  "payment.instruct": paymentInstruct,
+  "transfer.status": transferStatus,
+  "settlement.match": settlementMatch,
+  "holding.read": holdingRead,
 };

@@ -140,6 +140,7 @@ export async function purchaseQuotaPack(
 export interface AgentTask {
   id: string;
   title: string;
+  section?: "financial" | "general";
   ask: string;
   steps: Array<{ tool: string; why: string; cents: number }>;
 }

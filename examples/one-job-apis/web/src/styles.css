@@ -1706,6 +1706,28 @@ body {
   scrollbar-color: var(--line) transparent;
 }
 
+.list-section h3 {
+  margin: 12px 8px 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.list-section p {
+  margin: 2px 8px 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+.list-section ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .list-empty {
   padding: 18px;
   color: var(--ink-3);

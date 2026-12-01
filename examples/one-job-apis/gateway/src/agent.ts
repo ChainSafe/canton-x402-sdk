@@ -20,6 +20,8 @@ interface PlanStep {
 interface Task {
   id: string;
   title: string;
+  /** Financial flows sit in their own section of the demo. */
+  section: "financial" | "general";
   /** What the person typed. */
   ask: string;
   steps: PlanStep[];
@@ -36,15 +38,204 @@ const CONTACTS = [
 const DEPLOY_TOKEN =
   "eyJhbGciOiJub25lIn0.eyJzdWIiOiJkZXBsb3ktYm90IiwiZXhwIjoxODAwMDAwMDAwLCJzY29wZSI6ImRlcGxveTpwcm9kIn0.";
 
+const SUPPLIER = "Northwind Metals AG";
+const SUPPLIER_IBAN = "CH93 0076 2011 6238 5295 7";
+const INVOICE_AMOUNT = "12400";
+const INVOICE_CURRENCY = "EUR";
+const INVOICE_REFERENCE = "INV-2041";
+const INVOICE = [
+  "Supplier: Northwind Metals AG",
+  "Account name: Northwind Metals AG",
+  "VAT: CHE123456789",
+  "IBAN: CH93 0076 2011 6238 5295 7",
+  "Amount: 12400",
+  "Currency: EUR",
+  "Reference: INV-2041",
+  "Due: 2026-12-15",
+  "Country: CH",
+].join("\n");
+
+const COMPANY = "Helvetia Metals AG";
+const TRANSFER_ID = "upd-2041";
+const PARTY = "alice::1220";
+const INSTRUMENT = "CantonCoin";
+const EXPECTED_SETTLEMENT = "50000 CantonCoin REF-2041";
+
 function get<T = unknown>(r: Results, tool: string, key: string): T | undefined {
   const v = r[tool];
   if (v && typeof v === "object" && key in v) return (v as Record<string, T>)[key];
   return undefined;
 }
 
+/** Keep every result when one task calls the same job twice. The last result stays on `tool`. */
+function remember(r: Results, tool: string, value: unknown): void {
+  const prior = r[tool];
+  if (prior !== undefined) {
+    const many = r[`@${tool}`];
+    r[`@${tool}`] = Array.isArray(many) ? [...many, value] : [prior, value];
+  }
+  r[tool] = value;
+}
+
+function each<T = unknown>(r: Results, tool: string): T[] {
+  const many = r[`@${tool}`];
+  if (Array.isArray(many)) return many as T[];
+  return r[tool] === undefined ? [] : [r[tool] as T];
+}
+
 export const TASKS: Task[] = [
   {
+    id: "release-payment",
+    section: "financial",
+    title: "Release a supplier payment",
+    ask: "Release the Northwind Metals invoice. It is 12,400 EUR to their Swiss account, reference INV-2041. Screen them, price it in USD from the operating account, and send it only if the payee matches.",
+    steps: [
+      { tool: "invoice.read", why: "Read who we pay, and how much", input: () => ({ text: INVOICE }) },
+      {
+        tool: "iban.parse",
+        why: "Check the account number",
+        input: (r) => ({ text: get<string>(r, "invoice.read", "iban") ?? SUPPLIER_IBAN }),
+      },
+      {
+        tool: "payee.match",
+        why: "Does the name on the invoice own that account?",
+        input: (r) => ({
+          text: get<string>(r, "invoice.read", "accountName") ?? SUPPLIER,
+          other: get<string>(r, "invoice.read", "iban") ?? SUPPLIER_IBAN,
+        }),
+      },
+      {
+        tool: "sanctions.screen",
+        why: "Screen the supplier before money moves",
+        input: (r) => ({
+          text: get<string>(r, "invoice.read", "supplier") ?? SUPPLIER,
+          other: get<string>(r, "invoice.read", "country") ?? "CH",
+        }),
+      },
+      {
+        tool: "fx.quote",
+        why: "Price the euro invoice in dollars",
+        input: (r) => ({
+          text: String(get<number>(r, "invoice.read", "amount") ?? INVOICE_AMOUNT),
+          other: `${get<string>(r, "invoice.read", "currency") ?? INVOICE_CURRENCY} USD`,
+        }),
+      },
+      { tool: "balance.read", why: "Is the operating account able to cover it?", input: () => ({ text: "usd-operating" }) },
+      {
+        tool: "payment.instruct",
+        why: "Release the payment",
+        input: (r) => ({
+          text: get<string>(r, "invoice.read", "iban") ?? SUPPLIER_IBAN,
+          other: `${get<number>(r, "invoice.read", "amount") ?? INVOICE_AMOUNT} ${get<string>(r, "invoice.read", "currency") ?? INVOICE_CURRENCY} ${get<string>(r, "invoice.read", "reference") ?? INVOICE_REFERENCE}`,
+        }),
+      },
+    ],
+    answer: (r, skipped) => {
+      const supplier = get<string>(r, "invoice.read", "supplier") ?? SUPPLIER;
+      const match = get<string>(r, "payee.match", "match");
+      const screen = get<string>(r, "sanctions.screen", "status");
+      const usd = get<number>(r, "fx.quote", "result");
+      const available = get<number>(r, "balance.read", "available");
+      const paymentId = get<string>(r, "payment.instruct", "paymentId");
+      const parts = [
+        match ? `${supplier} ${match === "match" ? "matches" : match === "close" ? "is a close match for" : "does not match"} the account holder.` : "",
+        screen ? `Sanctions: ${screen}.` : "",
+        usd !== undefined ? `12,400 EUR is ${usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} USD.` : "",
+        available !== undefined ? `The operating account has ${available.toLocaleString("en-US")} USD available.` : "",
+        paymentId ? `Payment ${paymentId} is accepted for ${INVOICE_REFERENCE}.` : "",
+      ];
+      if (skipped.length) parts.push(`Not done: ${skipped.join(", ")}.`);
+      return parts.filter(Boolean).join(" ") || "The payment was not released.";
+    },
+  },
+  {
+    id: "onboard-company",
+    section: "financial",
+    title: "Onboard a company",
+    ask: "Onboard Helvetia Metals AG before we open an account. Look up the registry, check the VAT id, list the beneficial owners, and screen the company and the owners.",
+    steps: [
+      { tool: "company.lookup", why: "Confirm the company exists and is active", input: () => ({ text: COMPANY }) },
+      {
+        tool: "vat.check",
+        why: "Check the VAT id on that record",
+        input: (r) => ({ text: get<string>(r, "company.lookup", "vatId") ?? "CHE123456789" }),
+      },
+      { tool: "ubo.list", why: "List who owns it", input: () => ({ text: COMPANY }) },
+      {
+        tool: "sanctions.screen",
+        why: "Screen the company",
+        input: () => ({ text: COMPANY, other: "CH" }),
+      },
+      {
+        tool: "sanctions.screen",
+        why: "Screen the beneficial owners",
+        input: (r) => {
+          const owners = get<Array<{ name: string }>>(r, "ubo.list", "owners") ?? [];
+          const names = owners.map((owner) => owner.name).filter((name) => name !== `${COMPANY} treasury`);
+          return { text: names.join("; ") || COMPANY, other: "CH" };
+        },
+      },
+    ],
+    answer: (r, skipped) => {
+      const name = get<string>(r, "company.lookup", "name") ?? COMPANY;
+      const status = get<string>(r, "company.lookup", "status");
+      const vat = get<string>(r, "vat.check", "id");
+      const vatOk = get<boolean>(r, "vat.check", "valid");
+      const owners = get<Array<{ name: string; percent: number }>>(r, "ubo.list", "owners") ?? [];
+      const screens = each<{ status: string; hits: Array<{ name: string; list: string }> }>(r, "sanctions.screen");
+      const ownerScreen = screens[1];
+      const hit = ownerScreen?.hits?.[0];
+      const parts = [
+        status ? `${name} is ${status} on the demo registry.` : "",
+        vat ? `VAT ${vat} ${vatOk ? "checks out" : "did not check out"}.` : "",
+        owners.length ? `Owners: ${owners.map((owner) => `${owner.name} ${owner.percent}%`).join(", ")}.` : "",
+        hit ? `${hit.name} is a hit on ${hit.list}. Do not open the account until that hit is reviewed.` : ownerScreen ? "The company and the owners are clear." : "",
+      ];
+      if (skipped.length) parts.push(`Not done: ${skipped.join(", ")}.`);
+      return parts.filter(Boolean).join(" ") || "The company was not onboarded.";
+    },
+  },
+  {
+    id: "confirm-settlement",
+    section: "financial",
+    title: "Confirm a ledger settlement",
+    ask: "We expected 50,000 Canton Coin on transfer upd-2041, reference REF-2041, into party alice::1220. Confirm it settled and read the holding.",
+    steps: [
+      { tool: "transfer.status", why: "Read whether the transfer settled", input: () => ({ text: TRANSFER_ID }) },
+      {
+        tool: "settlement.match",
+        why: "Match it to the expected receipt",
+        input: (r) => ({
+          text: EXPECTED_SETTLEMENT,
+          other: JSON.stringify(r["transfer.status"] ?? { transferId: TRANSFER_ID }),
+        }),
+      },
+      {
+        tool: "holding.read",
+        why: "Read what that party holds now",
+        input: (r) => ({
+          text: get<string>(r, "transfer.status", "receiver") ?? PARTY,
+          other: get<string>(r, "transfer.status", "instrument") ?? INSTRUMENT,
+        }),
+      },
+    ],
+    answer: (r, skipped) => {
+      const status = get<string>(r, "transfer.status", "status");
+      const amount = get<number>(r, "transfer.status", "amount");
+      const outcome = get<string>(r, "settlement.match", "outcome");
+      const quantity = get<number>(r, "holding.read", "quantity");
+      const parts = [
+        status ? `Transfer ${TRANSFER_ID} is ${status}${amount !== undefined ? ` for ${amount.toLocaleString("en-US")} Canton Coin` : ""}.` : "",
+        outcome ? `The receipt is ${outcome} against REF-2041.` : "",
+        quantity !== undefined ? `${PARTY} holds ${quantity.toLocaleString("en-US")} Canton Coin.` : "",
+      ];
+      if (skipped.length) parts.push(`Not done: ${skipped.join(", ")}.`);
+      return parts.filter(Boolean).join(" ") || "The settlement was not confirmed.";
+    },
+  },
+  {
     id: "domain-check",
+    section: "general",
     title: "Vet a partner's domain",
     ask: "Before I email chainsafe.io, check the site is up, the certificate is fine and their mail is set up. Short answer.",
     steps: [
@@ -67,6 +258,7 @@ export const TASKS: Task[] = [
   },
   {
     id: "contacts",
+    section: "general",
     title: "Clean a contact export",
     ask: "Turn this contact export into JSON for the CRM, with emails and phone numbers masked, and give me a fingerprint of the clean file.",
     steps: [
@@ -95,6 +287,7 @@ export const TASKS: Task[] = [
   },
   {
     id: "deploy-token",
+    section: "general",
     title: "Read a deploy token",
     ask: "What can this deploy token do, and when does the job that uses it run? It runs on 0 9 * * 1-5.",
     steps: [
@@ -138,6 +331,7 @@ export function publicTasks() {
   return TASKS.map((t) => ({
     id: t.id,
     title: t.title,
+    section: t.section,
     ask: t.ask,
     steps: t.steps.map((s) => ({ tool: s.tool, why: s.why, cents: findTool(s.tool)?.cents ?? 1 })),
   }));
@@ -196,7 +390,7 @@ export async function runTask(
       if (useQuota && !consumePrepaidCall(userId)) {
         throw new Error("Prepaid quota ran out.");
       }
-      results[step.tool] = paid.result;
+      remember(results, step.tool, paid.result);
       spent += useQuota ? 0 : cents;
       calls += 1;
       onPaid(step.tool, useQuota ? 0 : cents, paid.receipt.transaction);

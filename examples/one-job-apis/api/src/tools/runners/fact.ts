@@ -70,7 +70,7 @@ export function ibanParse(input: JobInput): { country?: string; valid: boolean; 
   const valid = IBAN.isValid(electronic);
   return {
     valid,
-    country: valid ? IBAN.getCountryCode(electronic) : undefined,
+    country: valid ? electronic.slice(0, 2) : undefined,
     electronicFormat: electronic,
   };
 }

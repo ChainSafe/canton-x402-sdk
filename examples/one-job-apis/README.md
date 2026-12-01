@@ -1,6 +1,6 @@
 # One-job APIs — developer relations demo
 
-Seventy bite-sized paid HTTP jobs in one catalog. **All of them** run in this build through the real `@chainsafe/x402-express` `paymentRequired` middleware — same x402 headers, same pay flow. Some jobs are thin demos (e.g. headless screenshots) and say so in the response.
+Bite-sized paid HTTP jobs in one catalog. **All of them** run in this build through the real `@chainsafe/x402-express` `paymentRequired` middleware — same x402 headers, same pay flow. Some jobs are thin demos (e.g. headless screenshots, the financial books) and say so in the response. The Agent page keeps the original tasks under **Already in the demo**, and the payments, onboarding, and settlement tasks under **Financial**.
 
 The point is not eight fake companies. It is one pattern: `POST /v1/{tool}`, a 402 with machine-readable terms, pay, verify, settle, 200 with the result. A person uses the tool on a phone. A developer opens **What happened** and sees the exchange from that call.
 
@@ -54,8 +54,8 @@ corepack pnpm --filter @chainsafe/x402-example-one-job-api test
 
 | Package | Role |
 | --- | --- |
-| `catalog/` | Seventy tools, prices, all live |
-| `api/` | Express merchant + in-process facilitator + seventy handlers |
+| `catalog/` | Tools, prices, all live |
+| `api/` | Express merchant + in-process facilitator + one handler per tool |
 | `web/` | Phone-friendly UI, fingerprint UX, **What happened** panel |
 | `gateway/` | Google sign-in, WebAuthn, daily spend cap, paid-call proxy |
 

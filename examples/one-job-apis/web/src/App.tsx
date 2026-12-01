@@ -204,44 +204,61 @@ function Account({ me, gateway, onChange }: { me: Me | null; gateway: GatewayHea
   );
 }
 
+const TASK_SECTIONS: Array<{ id: "financial" | "general"; title: string; blurb: string }> = [
+  { id: "financial", title: "Financial", blurb: "Payments, onboarding, and ledger settlement." },
+  { id: "general", title: "Already in the demo", blurb: "The tasks this demo shipped with." },
+];
+
 function TaskList({ tasks, current, locked }: { tasks: AgentTask[]; current: string | null; locked: boolean }) {
   return (
     <div className="list">
       <header className="list-head">
         <h2>Tasks</h2>
-        <p>Hand one to your agent. It picks the jobs and pays for them.</p>
+        <p>Hand one to your agent. It pays for each call inside the budget you approve.</p>
       </header>
-      <ul className="list-items">
-        {tasks.map((t) => {
-          const cost = t.steps.reduce((n, s) => n + s.cents, 0);
+      <div className="list-items">
+        {TASK_SECTIONS.map((section) => {
+          const rows = tasks.filter((t) => (t.section ?? "general") === section.id);
+          if (rows.length === 0) return null;
           return (
-            <li key={t.id}>
-              <a
-                href={`#agent/${t.id}`}
-                className={`item task-item ${t.id === current ? "on" : ""}`}
-                aria-current={t.id === current ? "true" : undefined}
-                aria-disabled={locked && t.id !== current ? "true" : undefined}
-                onClick={(e) => {
-                  if (locked && t.id !== current) e.preventDefault();
-                }}
-              >
-                <span className="item-top">
-                  <span className="item-title">{t.title}</span>
-                  <span className="item-price">{cost}¢</span>
-                </span>
-                <span className="item-sub">{t.ask}</span>
-                <span className="item-meta">
-                  {t.steps.map((s) => (
-                    <span key={s.tool} className="item-chip">
-                      {s.tool}
-                    </span>
-                  ))}
-                </span>
-              </a>
-            </li>
+            <section key={section.id} className="list-section" aria-label={section.title}>
+              <h3>{section.title}</h3>
+              <p>{section.blurb}</p>
+              <ul>
+                {rows.map((t) => {
+                  const cost = t.steps.reduce((n, s) => n + s.cents, 0);
+                  return (
+                    <li key={t.id}>
+                      <a
+                        href={`#agent/${t.id}`}
+                        className={`item task-item ${t.id === current ? "on" : ""}`}
+                        aria-current={t.id === current ? "true" : undefined}
+                        aria-disabled={locked && t.id !== current ? "true" : undefined}
+                        onClick={(e) => {
+                          if (locked && t.id !== current) e.preventDefault();
+                        }}
+                      >
+                        <span className="item-top">
+                          <span className="item-title">{t.title}</span>
+                          <span className="item-price">{cost}¢</span>
+                        </span>
+                        <span className="item-sub">{t.ask}</span>
+                        <span className="item-meta">
+                          {t.steps.map((s, i) => (
+                            <span key={`${s.tool}-${i}`} className="item-chip">
+                              {s.tool}
+                            </span>
+                          ))}
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           );
         })}
-      </ul>
+      </div>
     </div>
   );
 }
