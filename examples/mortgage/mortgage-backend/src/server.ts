@@ -2,18 +2,16 @@
 //
 // Receives a home-mortgage application from the UI, underwrites it by pulling the
 // applicant's credit score from the bureau — an x402-paid, server-to-server call
-// settled on Canton, in Canton Coin or USDCx (PAYMENT_ASSET) — via the auto-paying
-// fetch, then applies a simple lending policy and returns the decision plus the
-// on-chain payment receipt.
+// settled on Canton in PAYMENT_ASSET (Canton Coin by default, or a registry token
+// such as USDCx) — via the auto-paying fetch, then applies a simple lending policy
+// and returns the decision plus the on-chain payment receipt.
 //
 // The UI → backend leg is a normal web request; only the backend → bureau leg is paid.
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { fileURLToPath } from "node:url";
-
-import { config as loadEnv } from "dotenv";
-loadEnv({ path: fileURLToPath(new URL("../../.env", import.meta.url)) });
+// First, so the env is loaded before payer.ts reads it at its top level.
+import "./env.js";
 
 import express from "express";
 import {

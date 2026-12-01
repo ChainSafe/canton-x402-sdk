@@ -4,14 +4,16 @@
 // @chainsafe/x402-server-sdk's CantonX402Payer (which prepares + Ed25519-signs a
 // Token Standard transfer via @canton-network/wallet-sdk) into `createX402Fetch`, so
 // a 402 from the bureau is paid transparently. It pays in one asset, PAYMENT_ASSET:
-// Canton Coin (Amulet) or USDCx. Network (localnet/devnet/mainnet) and all
-// credentials come from env — see examples/mortgage/.env.example.
+// Canton Coin (Amulet), or a registry token such as USDCx. Network
+// (localnet/devnet/mainnet) and all credentials come from env — see
+// examples/mortgage/.env.example.
 //
 // SPDX-License-Identifier: Apache-2.0
 
 import { SDK, type RegistryAuth, type TokenProviderConfig } from "@canton-network/wallet-sdk";
 import {
   CantonX402Payer,
+  FacilitatorClient,
   createX402Fetch,
   devnetConfig,
   localnetConfig,
@@ -22,7 +24,9 @@ import {
 import {
   AMULET_INSTRUMENT_ID,
   DEVNET_DSO_PARTY,
+  EXACT_SCHEME_ID,
   MAINNET_DSO_PARTY,
+  selectCantonDeployments,
   type CantonPaymentRequirements,
   type InstrumentId,
   type NetworkId,
@@ -110,42 +114,59 @@ function dsoParty(): string {
   return req(undefined, "DSO_PARTY");
 }
 
-/** The assets this backend can pay in, by instrument id. */
-const PAYMENT_ASSETS = [AMULET_INSTRUMENT_ID, "USDCx"] as const;
-export type PaymentAsset = (typeof PAYMENT_ASSETS)[number];
-
-/** PAYMENT_ASSET, matched without regard to case. Unset ⇒ Canton Coin. */
-function paymentAsset(): PaymentAsset {
-  const raw = process.env.PAYMENT_ASSET?.trim() || AMULET_INSTRUMENT_ID;
-  const asset = PAYMENT_ASSETS.find((a) => a.toLowerCase() === raw.toLowerCase());
-  if (!asset) {
-    throw new Error(`mortgage-backend: PAYMENT_ASSET must be ${PAYMENT_ASSETS.join(" or ")} (got "${raw}")`);
-  }
-  return asset;
-}
+/** The asset to pay in, by instrument id as the facilitator lists it. Unset ⇒ Canton Coin. */
+const PAYMENT_ASSET = process.env.PAYMENT_ASSET?.trim() || AMULET_INSTRUMENT_ID;
 
 /**
- * USDCx on each network that has it: DA's Registry Utility (which serves USDCx) and the
- * USDCx registrar, the instrument's admin. DevNet's can change on a reset; set
- * USDCX_ADMIN / USDCX_REGISTRY_URL then. LocalNet has no USDCx.
+ * DA's Registry Utility on each network that has one: the registry of USDCx and
+ * of other tokens issued through it. Each registrar's registry is under it, at
+ * /api/token-standard/v0/registrars/<admin>. A token on any other registry
+ * needs PAYMENT_ASSET_REGISTRY_URL.
  */
-const USDCX: Record<string, { utility: string; admin: string }> = {
-  devnet: {
-    utility: "https://api.utilities.digitalasset-dev.com",
-    admin: "decentralized-usdc-interchain-rep::1220d420ba8f168d63157f610e6593dca072bbd79ff90a830efc345ed4348a816de7",
-  },
-  mainnet: {
-    utility: "https://api.utilities.digitalasset.com",
-    admin: "decentralized-usdc-interchain-rep::12208115f1e168dd7e792320be9c4ca720c751a02a3053c7606e1c1cd3dad9bf60ef",
-  },
+const DA_UTILITY: Record<string, string> = {
+  devnet: "https://api.utilities.digitalasset-dev.com",
+  mainnet: "https://api.utilities.digitalasset.com",
 };
+
+/**
+ * The admin the facilitator serves `asset` under on `network`, read from its
+ * GET /v2/supported, as the bureau reads it. The payer then pays in the
+ * instrument the facilitator settles.
+ */
+async function servedAdmin(asset: string, network: NetworkId): Promise<string> {
+  const url = process.env.FACILITATOR_URL?.trim();
+  if (!url) {
+    throw new Error(
+      `mortgage-backend: set PAYMENT_ASSET_ADMIN, or FACILITATOR_URL to read ${asset}'s admin from (see examples/mortgage/.env.example)`,
+    );
+  }
+  try {
+    const supported = await new FacilitatorClient(url).supported();
+    const admins = new Set(
+      selectCantonDeployments(supported, { schemes: [EXACT_SCHEME_ID], networks: [network], instruments: [asset] }).map(
+        (terms) => terms.extra.instrumentId.admin,
+      ),
+    );
+    // The bureau quotes by instrument id alone, so it can't quote an id served
+    // under two admins either: pinning one here wouldn't make a pull go through.
+    if (admins.size !== 1) {
+      throw new Error(`it serves ${asset} under ${admins.size} admins, and the bureau quotes by id, so this example can't pay in it`);
+    }
+    return [...admins][0];
+  } catch (err) {
+    throw new Error(`mortgage-backend: reading ${asset}'s admin from ${url}: ${describe(err)}`, { cause: err });
+  }
+}
 
 /**
  * The instrument to pay in and the Token Standard registry that routes its transfer,
  * with the auth that registry takes.
  */
-function assetRegistry(asset: PaymentAsset, ledgerAuth: TokenProviderConfig): AssetRegistry & { auth: RegistryAuth } {
-  if (asset === AMULET_INSTRUMENT_ID) {
+async function assetRegistry(
+  ledgerAuth: TokenProviderConfig,
+  network: NetworkId,
+): Promise<AssetRegistry & { auth: RegistryAuth }> {
+  if (PAYMENT_ASSET === AMULET_INSTRUMENT_ID) {
     // The validator's scan-proxy, which takes the same token as the ledger.
     return {
       instrumentId: { id: AMULET_INSTRUMENT_ID, admin: dsoParty() },
@@ -153,16 +174,16 @@ function assetRegistry(asset: PaymentAsset, ledgerAuth: TokenProviderConfig): As
       auth: ledgerAuth,
     };
   }
-  const known = USDCX[NETWORK];
-  const admin = process.env.USDCX_ADMIN?.trim() || known?.admin || req(undefined, "USDCX_ADMIN");
+  const admin = process.env.PAYMENT_ASSET_ADMIN?.trim() || (await servedAdmin(PAYMENT_ASSET, network));
+  const utility = DA_UTILITY[NETWORK];
   const registryUrl =
-    process.env.USDCX_REGISTRY_URL?.trim() ||
-    (known
-      ? `${known.utility}/api/token-standard/v0/registrars/${encodeURIComponent(admin)}`
-      : req(undefined, "USDCX_REGISTRY_URL"));
-  // DA's registry is public. Sending it nothing keeps the participant's token
-  // from going to a third party.
-  return { instrumentId: { id: "USDCx", admin }, registryUrl, auth: "none" };
+    process.env.PAYMENT_ASSET_REGISTRY_URL?.trim() ||
+    (utility
+      ? `${utility}/api/token-standard/v0/registrars/${encodeURIComponent(admin)}`
+      : req(undefined, "PAYMENT_ASSET_REGISTRY_URL"));
+  // A token registry's metadata and transfer factory are public (DA's are).
+  // Sending it nothing keeps the participant's token from going to a third party.
+  return { instrumentId: { id: PAYMENT_ASSET, admin }, registryUrl, auth: "none" };
 }
 
 /**
@@ -205,8 +226,8 @@ export interface Payer {
 export async function buildPayer(): Promise<Payer> {
   const net = netConfig();
   const auth = authConfig(net);
-  const asset = paymentAsset();
-  const { auth: registryAuth, ...registry } = assetRegistry(asset, auth);
+  const asset = PAYMENT_ASSET;
+  const { auth: registryAuth, ...registry } = await assetRegistry(auth, net.network);
 
   // Only the chosen asset's registry. The payer then supports only that
   // instrument, so it pays the bureau's offer in it and no other.

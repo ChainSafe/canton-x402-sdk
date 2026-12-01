@@ -5,7 +5,7 @@ interface ApplyResult {
   reasons: string[];
   ltv: number;
   credit: { subject: string; score: number; band: string; factors: string[]; reportId: string; asOf: string };
-  /** What the backend paid: `asset` is "CC" or "USDCx", `amount` in its units. */
+  /** What the backend paid: `asset` is its symbol ("CC" for Canton Coin), `amount` in its units. */
   payment: { asset: string; amount: string | null; updateId: string | null; settled: boolean };
 }
 
@@ -63,8 +63,9 @@ export function App() {
       <div style={s.card}>
         <h1 style={s.h1}>Home Mortgage Application</h1>
         <p style={s.sub}>
-          On submit, the lender's backend pays a credit bureau per credit pull, in Canton Coin or
-          USDCx, over Canton x402 — a server-to-server payment settled on-ledger.
+          On submit, the lender's backend pays a credit bureau per credit pull, in the asset it is
+          set to (Canton Coin by default), over Canton x402 — a server-to-server payment settled
+          on-ledger.
         </p>
 
         <form onSubmit={submit} style={s.form}>
