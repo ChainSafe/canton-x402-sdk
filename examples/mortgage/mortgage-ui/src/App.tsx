@@ -5,7 +5,8 @@ interface ApplyResult {
   reasons: string[];
   ltv: number;
   credit: { subject: string; score: number; band: string; factors: string[]; reportId: string; asOf: string };
-  payment: { amountCC: string; updateId: string | null; settled: boolean };
+  /** What the backend paid: `asset` is its symbol ("CC" for Canton Coin), `amount` in its units. */
+  payment: { asset: string; amount: string | null; updateId: string | null; settled: boolean };
 }
 
 const FIELDS = [
@@ -62,8 +63,9 @@ export function App() {
       <div style={s.card}>
         <h1 style={s.h1}>Home Mortgage Application</h1>
         <p style={s.sub}>
-          On submit, the lender's backend pays a credit bureau <b>0.05 CC</b> per credit pull over
-          Canton x402 — a server-to-server payment settled on-ledger.
+          On submit, the lender's backend pays a credit bureau per credit pull, in the asset it is
+          set to (Canton Coin by default), over Canton x402 — a server-to-server payment settled
+          on-ledger.
         </p>
 
         <form onSubmit={submit} style={s.form}>
@@ -108,7 +110,7 @@ export function App() {
               </ul>
             )}
             <div style={s.receipt}>
-              Credit check paid: <b>{result.payment.amountCC} CC</b>
+              Credit check paid: <b>{result.payment.amount ?? "?"} {result.payment.asset}</b>
               {result.payment.settled ? " · settled on Canton" : " · (not settled)"}
               {result.payment.updateId && (
                 <div style={s.mono}>updateId {result.payment.updateId}</div>

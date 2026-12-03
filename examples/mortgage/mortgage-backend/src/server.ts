@@ -2,27 +2,32 @@
 //
 // Receives a home-mortgage application from the UI, underwrites it by pulling the
 // applicant's credit score from the bureau — an x402-paid, server-to-server call
-// (0.05 CC settled on Canton) via the auto-paying fetch — then applies a simple
-// lending policy and returns the decision plus the on-chain payment receipt.
+// settled on Canton in PAYMENT_ASSET (Canton Coin by default, or a registry token
+// such as USDCx) — via the auto-paying fetch, then applies a simple lending policy
+// and returns the decision plus the on-chain payment receipt.
 //
 // The UI → backend leg is a normal web request; only the backend → bureau leg is paid.
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { fileURLToPath } from "node:url";
-
-import { config as loadEnv } from "dotenv";
-loadEnv({ path: fileURLToPath(new URL("../../.env", import.meta.url)) });
+// First, so the env is loaded before payer.ts reads it at its top level.
+import "./env.js";
 
 import express from "express";
-import { decodePaymentResponseHeader } from "@chainsafe/x402-core";
+import {
+  WIRE_DECIMALS,
+  assetSymbol,
+  atomicToLedger,
+  decodePaymentRequiredHeader,
+  decodePaymentResponseHeader,
+  type InstrumentId,
+} from "@chainsafe/x402-core";
 
-import { buildX402Fetch } from "./payer.js";
+import { buildPayer, PaymentFailed, type PaidCall, type Payer } from "./payer.js";
 
 // ─── Config ────────────────────────────────────────────────────────────────
 const PORT = Number(process.env.MORTGAGE_BACKEND_PORT ?? 4002);
 const BUREAU_URL = (process.env.BUREAU_URL ?? "http://localhost:4001").replace(/\/$/, "");
-const PRICE_CC = process.env.PRICE_CC ?? "0.05";
 const APPROVE_MIN_SCORE = Number(process.env.APPROVE_MIN_SCORE ?? 700);
 const MAX_LOAN = Number(process.env.MAX_LOAN ?? 2_000_000);
 const MAX_LTV = Number(process.env.MAX_LTV ?? 0.9);
@@ -42,10 +47,49 @@ interface CreditReport {
   asOf: string;
 }
 
+/** The parts of a 402 offer that decide whether this payer can pay it. */
+interface Offer {
+  network?: string;
+  extra?: { instrumentId?: InstrumentId };
+}
+
+/**
+ * Why a 402 came back unpaid: none of the bureau's offers was one this payer
+ * supports. The offers are read from PAYMENT-REQUIRED, or from the body when it
+ * carries them.
+ */
+function noOfferReason(res: Response, body: string, payer: Payer): string {
+  let offers: Offer[] = [];
+  const header = res.headers.get("PAYMENT-REQUIRED");
+  try {
+    const accepts: unknown = header
+      ? decodePaymentRequiredHeader(header).accepts
+      : (JSON.parse(body) as { accepts?: unknown }).accepts;
+    if (Array.isArray(accepts)) offers = accepts as Offer[];
+  } catch {
+    // No readable offer; say so below.
+  }
+  const { instrument, network } = payer;
+  const sameId = offers.filter((o) => o?.extra?.instrumentId?.id === instrument.id);
+  if (sameId.length === 0) {
+    const ids = offers.map((o) => o?.extra?.instrumentId?.id).filter((id): id is string => typeof id === "string");
+    return `the bureau does not offer ${instrument.id} (it offers ${ids.join(", ") || "nothing readable"})`;
+  }
+  const otherNetwork = sameId.find((o) => o.network !== network);
+  if (otherNetwork) {
+    return `the bureau's ${instrument.id} offer is on ${otherNetwork.network}, and this backend pays on ${network}`;
+  }
+  const otherAdmin = sameId.find((o) => o.extra?.instrumentId?.admin !== instrument.admin);
+  if (otherAdmin) {
+    return `the bureau's ${instrument.id} offer is admin ${otherAdmin.extra?.instrumentId?.admin}, not ${instrument.admin}`;
+  }
+  return `the bureau's ${instrument.id} offer is not one this backend can pay`;
+}
+
 // ─── Server ──────────────────────────────────────────────────────────────────
 async function main() {
-  // Build the auto-paying fetch once (connects to the participant Ledger API).
-  const pay = await buildX402Fetch();
+  // Build the paying fetch once (connects to the participant Ledger API).
+  const payer = await buildPayer();
 
   const app = express();
   app.use(express.json());
@@ -76,15 +120,21 @@ async function main() {
     }
 
     // Pay-per-pull credit check (x402 → Canton). createX402Fetch handles the 402.
-    console.log(`[mortgage-backend] applicant "${name}" (ssn ${maskSsn(subject)}) — pulling credit score (paying ${PRICE_CC} CC)…`);
-    let creditRes: Response;
+    const asset = assetSymbol(payer.instrument);
+    console.log(`[mortgage-backend] applicant "${name}" (ssn ${maskSsn(subject)}) — pulling credit score (paying in ${asset})…`);
+    let call: PaidCall;
     try {
-      creditRes = await pay(`${BUREAU_URL}/v1/credit-score?subject=${encodeURIComponent(subject)}`);
+      call = await payer.pay(`${BUREAU_URL}/v1/credit-score?subject=${encodeURIComponent(subject)}`);
     } catch (err) {
       console.error("[mortgage-backend] credit pull failed:", err);
+      if (err instanceof PaymentFailed) {
+        res.status(502).json({ error: err.message });
+        return;
+      }
       res.status(502).json({ error: "credit bureau unreachable", details: String(err) });
       return;
     }
+    const { response: creditRes, paid } = call;
     if (!creditRes.ok) {
       const body = await creditRes.text();
       // A refused payment answers 402 with the facilitator's own rejection:
@@ -101,6 +151,11 @@ async function main() {
       } catch {
         // Not JSON — nothing to pull out; `body` below still carries it.
       }
+      // A 402 this backend did not pay: no offer was one it can pay.
+      if (creditRes.status === 402 && !paid) {
+        reason = noOfferReason(creditRes, body, payer);
+        detail = undefined;
+      }
       res.status(502).json({
         error: [`credit bureau returned ${creditRes.status}`, reason, detail].filter(Boolean).join(": "),
         reason,
@@ -115,7 +170,9 @@ async function main() {
     const receipt = creditRes.headers.get("PAYMENT-RESPONSE");
     const settled = receipt ? decodePaymentResponseHeader(receipt) : undefined;
     const updateId = settled?.success ? settled.transaction : null;
-    console.log(`[mortgage-backend] score=${report.score} (${report.band}) — settled ${updateId ?? "(no receipt)"}`);
+    // What this backend signed: the offer it paid, in its asset's units.
+    const amount = paid ? atomicToLedger(paid.amount, WIRE_DECIMALS) : null;
+    console.log(`[mortgage-backend] score=${report.score} (${report.band}) — paid ${amount ?? "?"} ${asset}, settled ${updateId ?? "(no receipt)"}`);
 
     // Lending policy.
     const ltv = loan / price;
@@ -131,7 +188,7 @@ async function main() {
       applicant: { name, income, propertyPrice: price, loanAmount: loan, downPayment, termYears },
       ltv: Number(ltv.toFixed(4)),
       credit: { subject: maskSsn(subject), score: report.score, band: report.band, factors: report.factors, reportId: report.reportId, asOf: report.asOf },
-      payment: { amountCC: PRICE_CC, updateId, settled: Boolean(updateId) },
+      payment: { asset, amount, updateId, settled: Boolean(updateId) },
     });
   });
 

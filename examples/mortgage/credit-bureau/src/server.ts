@@ -2,8 +2,8 @@
 //
 // Sells one synthetic credit report per pull. `GET /v1/credit-score?subject=…` is
 // gated by @chainsafe/x402-express `paymentRequired()`: without a valid `PAYMENT-SIGNATURE`
-// it answers 402 with the price (0.05 CC); with one, it verifies + settles via the
-// Canton facilitator and returns the report. The score is deterministic from the
+// it answers 402 with the price (PRICE in PAYMENT_ASSET, 0.05 CC by default); with one, it
+// verifies + settles via the Canton facilitator and returns the report. The score is deterministic from the
 // subject id, so the demo is reproducible with no external data source.
 //
 // SPDX-License-Identifier: Apache-2.0
@@ -21,6 +21,7 @@ import express from "express";
 import { FacilitatorClient } from "@chainsafe/x402-client";
 import { paymentRequired } from "@chainsafe/x402-express";
 import {
+  atomicToLedger,
   ledgerToAtomic,
   WIRE_DECIMALS,
   DEVNET_NETWORK,
@@ -39,9 +40,12 @@ function defaultNetworkId(): string {
 }
 const NETWORK_ID = process.env.NETWORK_ID?.trim() || defaultNetworkId();
 const BUREAU_PARTY = process.env.BUREAU_PARTY;
-// Priced in CC, because that is what a human sets. The wire is atomic units,
-// so this app converts before quoting.
-const PRICE_CC = process.env.PRICE_CC ?? "0.05";
+// The asset the bureau is paid in, by instrument id as the facilitator lists it
+// (Amulet for Canton Coin, USDCx, …), and the price in that asset's units,
+// because that is what a human sets. The wire is atomic units, so this app
+// converts before quoting.
+const PAYMENT_ASSET = process.env.PAYMENT_ASSET?.trim() || "Amulet";
+const PRICE = process.env.PRICE ?? "0.05";
 const PORT = Number(process.env.BUREAU_PORT ?? 4001);
 const FACILITATOR_URL = process.env.FACILITATOR_URL;
 const FACILITATOR_API_KEY = process.env.FACILITATOR_API_KEY;
@@ -52,14 +56,15 @@ if (!BUREAU_PARTY || !FACILITATOR_URL) {
   );
 }
 
-// Canton Coin, named by its instrument id. The middleware reads the rest from
-// the facilitator's GET /v2/supported: the registry admin (the DSO party) and
-// the synchronizer to settle on. So the bureau keeps no copy of either, and a
-// DevNet reset, which rotates both, needs no change here.
-const ASSET = "Amulet";
-const PRICE_ATOMIC = ledgerToAtomic(PRICE_CC, WIRE_DECIMALS);
+// The asset is named by its instrument id. The middleware reads the rest from
+// the facilitator's GET /v2/supported: the instrument's registry admin and the
+// synchronizer to settle on. So the bureau keeps no copy of either, a DevNet
+// reset, which rotates them, needs no change here, and any asset the
+// facilitator serves needs no code. One it doesn't serve can't be quoted: the
+// 402 becomes a 500 whose details say which assets it does serve.
+const PRICE_ATOMIC = ledgerToAtomic(PRICE, WIRE_DECIMALS);
 if (PRICE_ATOMIC === null) {
-  throw new Error(`credit-bureau: PRICE_CC "${PRICE_CC}" is not a decimal amount (≤10 places).`);
+  throw new Error(`credit-bureau: PRICE "${PRICE}" is not a decimal amount (≤10 places).`);
 }
 
 const facilitator = new FacilitatorClient(
@@ -101,7 +106,7 @@ app.get("/health", (_req, res) => {
   res.json({ ok: true, service: "credit-bureau", network: NETWORK });
 });
 
-// Gate the credit-score endpoint behind a 0.05 CC payment, settled on Canton.
+// Gate the credit-score endpoint behind a payment in PAYMENT_ASSET, settled on Canton.
 app.use(
   "/v1/credit-score",
   paymentRequired({
@@ -111,7 +116,7 @@ app.use(
       network: NETWORK_ID,
       payTo: BUREAU_PARTY,
       description: "Credit-score pull",
-      accepts: [{ asset: ASSET, amount: PRICE_ATOMIC.toString() }],
+      accepts: [{ asset: PAYMENT_ASSET, amount: PRICE_ATOMIC.toString() }],
     },
   }),
 );
@@ -122,7 +127,11 @@ app.get("/v1/credit-score", (req, res) => {
     res.status(400).json({ error: "subject query param is required" });
     return;
   }
-  res.json({ ...creditReport(subject), payer: req.x402?.payer, cost: `${PRICE_CC} CC` });
+  // The offer the payer paid, as the facilitator verified it: its asset (the
+  // symbol, "CC" for Canton Coin) and the amount transferred.
+  const paid = req.x402?.requirements;
+  const cost = paid ? `${atomicToLedger(paid.amount, WIRE_DECIMALS)} ${paid.asset}` : undefined;
+  res.json({ ...creditReport(subject), payer: req.x402?.payer, cost });
 });
 
 // The x402 `PAYMENT-SIGNATURE` header carries the whole Canton payload (the gzipped
@@ -131,5 +140,5 @@ app.get("/v1/credit-score", (req, res) => {
 // server with a generous maxHeaderSize, or a paid request with a few more
 // headers is rejected with 431.
 createServer({ maxHeaderSize: 4 * 1024 * 1024 }, app).listen(PORT, () => {
-  console.log(`[credit-bureau] listening on :${PORT} — network=${NETWORK}, price=${PRICE_CC} CC, payTo=${BUREAU_PARTY}`);
+  console.log(`[credit-bureau] listening on :${PORT} — network=${NETWORK}, price=${PRICE} ${PAYMENT_ASSET}, payTo=${BUREAU_PARTY}`);
 });
