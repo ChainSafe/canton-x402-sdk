@@ -27,6 +27,7 @@ export async function fetchSource(tool: string): Promise<{ source: string; live:
   return data;
 }
 
+/** Direct merchant call + demo sign — only when api DEMO_MODE exposes /demo/sign. */
 export async function runPaidCall(
   tool: Tool,
   body: { text: string; other?: string },
@@ -54,6 +55,7 @@ export async function runPaidCall(
     body: JSON.stringify(unpaidBody),
   });
   const signed = (await signRes.json()) as { paymentSignature: string; note: string };
+  if (!signRes.ok) throw new Error("demo/sign unavailable — use gateway /v1/:tool/pay in the app.");
 
   const paid = await fetch(url, {
     method: "POST",

@@ -114,7 +114,7 @@ export function App() {
     <div className={`app ${presenter ? "presenter" : ""} ${onboarded ? "" : "onboarding"}`} data-pane={onboarded || pane === "till" ? pane : "stage"} data-section={route.section}>
       <nav className="rail" aria-label="Sections">
         <span className="rail-brand" aria-label="ChainSafe one-job APIs">
-          CS
+          <img src="/assets/brand/chainsafe-wordmark.webp" alt="" width={52} height={10} />
         </span>
         <RailButton label="Agent" on={route.section === "agent" && pane !== "till"} onClick={() => { go("agent"); setPane("list"); }}>
           <AgentGlyph />

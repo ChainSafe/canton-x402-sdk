@@ -5,7 +5,7 @@
 
 import { findTool } from "@chainsafe/x402-example-one-job-catalog";
 
-import { invokeMerchant, invokeMerchantPrepaid } from "./pay.ts";
+import { invokeMerchant } from "./pay.ts";
 import { consumePrepaidCall, prepaidCallsFor } from "./store.ts";
 
 type Results = Record<string, unknown>;
@@ -384,26 +384,24 @@ export async function runTask(
     await pause(450);
     try {
       const input = step.input(results);
-      const paid = useQuota
-        ? await invokeMerchantPrepaid(step.tool, input)
-        : await invokeMerchant(step.tool, input);
+      const paid = await invokeMerchant(step.tool, input);
       if (useQuota && !consumePrepaidCall(userId)) {
         throw new Error("Prepaid quota ran out.");
       }
       remember(results, step.tool, paid.result);
       spent += useQuota ? 0 : cents;
       calls += 1;
-      onPaid(step.tool, useQuota ? 0 : cents, paid.receipt.transaction);
+      onPaid(step.tool, cents, paid.receipt.transaction);
       emit({
         type: "step",
         index,
         state: "paid",
         tool: step.tool,
-        cents: useQuota ? 0 : cents,
+        cents,
         spent,
         result: paid.result,
         transaction: paid.receipt.transaction,
-        note: useQuota ? "Spent prepaid quota (no per-call 402)." : undefined,
+        note: useQuota ? "Prepaid pack — passkey skipped; full x402 on merchant." : undefined,
       });
     } catch (err) {
       skipped.push(step.tool);

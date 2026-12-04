@@ -6,6 +6,7 @@ function req(name: string, value: string | undefined): string {
   return v;
 }
 
+export const HOST = process.env.HOST?.trim() || "127.0.0.1";
 export const PORT = Number(process.env.GATEWAY_PORT ?? 8790);
 export const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN ?? "http://localhost:5180").replace(/\/$/, "");
 export const MERCHANT_URL = (process.env.MERCHANT_URL ?? "http://127.0.0.1:8787").replace(/\/$/, "");
@@ -15,10 +16,6 @@ export const RP_NAME = process.env.WEBAUTHN_RP_NAME?.trim() || "ChainSafe one-jo
 export const RP_ORIGIN = process.env.WEBAUTHN_ORIGIN?.trim() || PUBLIC_ORIGIN;
 
 export const DAILY_CAP_CENTS = Number(process.env.DAILY_SPEND_CAP_CENTS ?? 500);
-
-/** Shared with the merchant so the gateway can run paid jobs without another 402. */
-export const GATEWAY_INTERNAL_SECRET =
-  process.env.GATEWAY_INTERNAL_SECRET?.trim() ?? "dev-one-job-gateway-secret";
 
 export const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID?.trim();
 export const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET?.trim();

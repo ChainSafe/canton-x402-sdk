@@ -1,29 +1,48 @@
 /*
- * One-job APIs. Colour carries status, nothing else:
- *   signal (yellow)  = a price, a 402, money asked for
- *   settle (green)   = a 200, money settled
- *   agent (periwinkle) = who is calling, when it is a program
- * Everything else is navy and ink. The one loud element is the wire.
+ * One-job APIs · ChainSafe 2026 redesign tokens (CS_web).
+ * Colour carries status:
+ *   signal / brand = price, 402, money asked
+ *   settle = 200, settled
+ *   agent = program caller
  */
 
-:root {
-  --night: #0a1122;
-  --deep: #0e1830;
-  --panel: #121e3a;
-  --line: #22325a;
-  --line-soft: #1a2747;
-  --ink: #e9eef8;
-  --ink-2: #aab6cf;
-  --ink-3: #6f7d9c;
-  --signal: #ffc83d;
-  --signal-ink: #1d1500;
-  --settle: #4fe3a1;
-  --agent: #a3b5ff;
-  --paper: #eef0ea;
-  --paper-ink: #1b2130;
+@import "@fontsource/inter-tight/latin-300.css";
+@import "@fontsource/inter-tight/latin-400.css";
+@import "@fontsource/inter-tight/latin-500.css";
+@import "@fontsource/inter-tight/latin-600.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
 
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", "IBM Plex Mono", Menlo, monospace;
+:root {
+  /* ChainSafe redesign palette */
+  --bg: #0a0901;
+  --panel: #12110a;
+  --ink: #efefe8;
+  --ink-soft: #bdbcb0;
+  --muted: #8d8c80;
+  --line: #24231b;
+  --line-strong: #3a392e;
+  --brand: #feff48;
+  --brand-ink: #0a0901;
+  --glow: rgba(254, 255, 72, 0.06);
+
+  /* Wire / till semantics */
+  --settle: #6ee7a8;
+  --agent: #b8c4ff;
+  --paper: #efefe8;
+  --paper-ink: #0a0901;
+
+  /* Legacy names used across this stylesheet */
+  --night: var(--bg);
+  --deep: var(--panel);
+  --line-soft: var(--line);
+  --ink-2: var(--ink-soft);
+  --ink-3: var(--muted);
+  --signal: var(--brand);
+  --signal-ink: var(--brand-ink);
+
+  --sans: "Inter Tight", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
 
   --r-lg: 20px;
   --r-md: 12px;
@@ -51,9 +70,7 @@ body {
 }
 
 body {
-  background:
-    radial-gradient(1200px 600px at 78% -10%, rgba(73, 104, 190, 0.22), transparent 60%),
-    var(--night);
+  background: var(--bg);
   min-height: 100vh;
 }
 
@@ -82,8 +99,8 @@ h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 400;
+  letter-spacing: -0.035em;
 }
 
 p {
@@ -99,35 +116,39 @@ p {
   justify-content: center;
   gap: 10px;
   min-height: 48px;
-  padding: 0 24px;
-  border-radius: 999px;
-  font-weight: 600;
-  font-size: 16px;
+  padding: 12px 20px;
+  border-radius: 0;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.6;
   transition:
-    transform 120ms ease,
-    background 160ms ease,
-    box-shadow 160ms ease;
+    background 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .btn-primary {
-  border: 0;
-  background: var(--signal);
-  color: var(--signal-ink);
-  box-shadow: 0 0 0 0 rgba(255, 200, 61, 0);
+  border: 1px solid var(--brand);
+  background: var(--brand);
+  color: var(--brand-ink);
 }
 
-.btn-primary:hover:not(:disabled) {
-  box-shadow: 0 0 0 6px rgba(255, 200, 61, 0.14);
-}
-
-.btn-primary:active:not(:disabled) {
-  transform: translateY(1px);
+.btn-primary:hover:not(:disabled),
+.btn-primary:focus-visible:not(:disabled) {
+  background: #fff;
+  border-color: #fff;
+  color: var(--brand-ink);
 }
 
 .btn-ghost {
   background: transparent;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   color: var(--ink);
+}
+
+.btn-ghost:hover:not(:disabled),
+.btn-ghost:focus-visible:not(:disabled) {
+  border-color: var(--ink);
 }
 
 .btn-ghost:hover:not(:disabled) {
@@ -214,7 +235,7 @@ p {
   margin: 0;
   padding: 22px 0 18px;
   border-radius: var(--r-lg);
-  background: linear-gradient(180deg, var(--deep), rgba(14, 24, 48, 0.6));
+  background: linear-gradient(180deg, var(--panel), rgba(18, 17, 10, 0.72));
   border: 1px solid var(--line-soft);
 }
 
@@ -1420,21 +1441,28 @@ body {
   gap: 6px;
   padding: 16px 0 14px;
   border-right: 1px solid var(--line-soft);
-  background: #08101f;
+  background: var(--panel);
 }
 
 .rail-brand {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 52px;
   margin-bottom: 18px;
-  border-radius: 12px;
-  background: var(--signal);
-  color: var(--signal-ink);
-  font-weight: 800;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
   font-size: 15px;
   letter-spacing: -0.03em;
+}
+
+.rail-brand img {
+  width: 100%;
+  height: auto;
+  filter: brightness(0) invert(1);
 }
 
 .rail-btn {
@@ -2416,22 +2444,22 @@ body {
  * ===================================================================== */
 
 :root {
-  --glass: rgba(30, 44, 82, 0.38);
-  --glass-strong: rgba(34, 48, 88, 0.55);
-  --glass-soft: rgba(255, 255, 255, 0.045);
-  --glass-line: rgba(255, 255, 255, 0.11);
-  --glass-line-strong: rgba(255, 255, 255, 0.2);
-  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --blur: blur(28px) saturate(180%);
-  --r-lg: 22px;
-  --r-md: 14px;
+  --glass: rgba(18, 17, 10, 0.72);
+  --glass-strong: rgba(18, 17, 10, 0.88);
+  --glass-soft: rgba(239, 239, 232, 0.04);
+  --glass-line: rgba(36, 35, 27, 0.9);
+  --glass-line-strong: rgba(58, 57, 46, 0.95);
+  --glass-hi: inset 0 0.5px 0 rgba(239, 239, 232, 0.08);
+  --blur: blur(28px) saturate(120%);
+  --r-lg: 0;
+  --r-md: 0;
 }
 
 body {
-  background: #070d1c;
+  background: var(--bg);
 }
 
-/* the light the glass blurs */
+/* soft brand halo behind glass panels */
 .app::before {
   content: "";
   position: fixed;
@@ -2439,12 +2467,11 @@ body {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(38% 42% at 18% 12%, rgba(76, 110, 255, 0.42), transparent 70%),
-    radial-gradient(34% 40% at 88% 18%, rgba(40, 200, 180, 0.26), transparent 70%),
-    radial-gradient(40% 46% at 62% 96%, rgba(124, 92, 255, 0.3), transparent 72%),
-    radial-gradient(22% 26% at 46% 44%, rgba(255, 200, 61, 0.09), transparent 70%),
-    #070d1c;
-  filter: saturate(120%);
+    radial-gradient(42% 40% at 12% 8%, var(--glow), transparent 70%),
+    radial-gradient(36% 38% at 92% 12%, rgba(110, 231, 168, 0.05), transparent 70%),
+    radial-gradient(40% 44% at 58% 102%, rgba(184, 196, 255, 0.06), transparent 72%),
+    var(--bg);
+  filter: none;
 }
 
 .app {
@@ -2457,7 +2484,7 @@ body {
 .sidebar,
 .inspector {
   border: 1px solid var(--glass-line) !important;
-  border-radius: 24px;
+  border-radius: 0;
   background: var(--glass);
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
@@ -2475,7 +2502,7 @@ body {
 }
 
 .stage {
-  border-radius: 24px;
+  border-radius: 0;
 }
 
 .list-head {
@@ -2485,11 +2512,9 @@ body {
 /* rail */
 
 .rail-brand {
-  border-radius: 13px;
-  background: linear-gradient(180deg, #ffd96a, #ffbe2e);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.6),
-    0 6px 18px rgba(255, 190, 46, 0.35);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }
 
 .rail-btn {
@@ -2858,8 +2883,8 @@ body {
   .rail {
     margin: 0 10px calc(8px + env(safe-area-inset-bottom));
     padding: 6px 8px;
-    border-radius: 26px;
-    background: rgba(30, 44, 82, 0.55);
+    border-radius: 0;
+    background: var(--glass);
   }
 }
 
@@ -2869,8 +2894,8 @@ body {
     right: 10px;
     bottom: 10px;
     background:
-      radial-gradient(360px 220px at 100% 0%, rgba(79, 227, 161, 0.12), transparent 70%),
-      rgba(22, 32, 62, 0.72);
+      radial-gradient(360px 220px at 100% 0%, rgba(110, 231, 168, 0.1), transparent 70%),
+      var(--glass-strong);
   }
 
   .app:not([data-pane="till"]) .inspector {
@@ -2883,37 +2908,15 @@ body {
   .sidebar,
   .inspector,
   .sheet {
-    background: rgba(18, 28, 56, 0.96);
+    background: var(--panel);
   }
 }
 
 /* =====================================================================
- * Elegance pass. Restraint over effects:
- *   graphite, not navy; neutral glass, not blue glass
- *   thin display weights for numbers and titles, system mono for protocol
- *   hairlines instead of frames; light, not colour, as the primary action
- * Colour stays reserved for meaning: amber price, mint settled, periwinkle agent.
+ * Display type + hairlines (redesign-aligned glass already set above).
  * ===================================================================== */
 
 :root {
-  --night: #05070c;
-  --deep: #0b0e16;
-  --panel: rgba(255, 255, 255, 0.05);
-  --ink: #f2f4f8;
-  --ink-2: #a9b0bf;
-  --ink-3: #6b7283;
-  --line: rgba(255, 255, 255, 0.1);
-  --line-soft: rgba(255, 255, 255, 0.06);
-  --signal: #f3c769;
-  --settle: #7fe0b6;
-  --agent: #b4c0ff;
-
-  --glass: rgba(255, 255, 255, 0.035);
-  --glass-soft: rgba(255, 255, 255, 0.03);
-  --glass-line: rgba(255, 255, 255, 0.085);
-  --glass-line-strong: rgba(255, 255, 255, 0.14);
-  --glass-hi: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
-  --blur: blur(40px) saturate(150%);
   --hair: 0.5px;
 }
 
@@ -2923,13 +2926,12 @@ body {
   letter-spacing: -0.005em;
 }
 
-/* one cool halo and a trace of warmth, very low */
 .app::before {
   background:
-    radial-gradient(46% 38% at 22% 0%, rgba(120, 140, 200, 0.16), transparent 70%),
-    radial-gradient(36% 40% at 92% 8%, rgba(130, 210, 200, 0.08), transparent 70%),
-    radial-gradient(50% 44% at 55% 110%, rgba(150, 130, 220, 0.1), transparent 70%),
-    var(--night);
+    radial-gradient(46% 38% at 22% 0%, var(--glow), transparent 70%),
+    radial-gradient(36% 40% at 92% 8%, rgba(110, 231, 168, 0.04), transparent 70%),
+    radial-gradient(50% 44% at 55% 110%, rgba(184, 196, 255, 0.05), transparent 70%),
+    var(--bg);
   filter: none;
 }
 
@@ -2942,14 +2944,14 @@ body {
 .sidebar,
 .inspector {
   border: var(--hair) solid var(--glass-line) !important;
-  border-radius: 26px;
+  border-radius: 0;
   background: var(--glass);
   box-shadow: var(--glass-hi);
 }
 
 .inspector {
   background:
-    radial-gradient(320px 200px at 100% 0%, rgba(127, 224, 182, 0.07), transparent 70%),
+    radial-gradient(320px 200px at 100% 0%, rgba(110, 231, 168, 0.07), transparent 70%),
     var(--glass);
 }
 
@@ -3044,11 +3046,11 @@ body {
 /* ---------- rail ---------- */
 
 .rail-brand {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
-  border: var(--hair) solid rgba(255, 255, 255, 0.22);
+  background: none;
+  border: 0;
   color: var(--ink);
   font-weight: 600;
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.4);
+  box-shadow: none;
 }
 
 .rail-btn {

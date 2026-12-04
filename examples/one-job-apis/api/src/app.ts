@@ -12,16 +12,14 @@ import { paymentRequired } from "@chainsafe/x402-express";
 import { findTool, NEEDS_OTHER, TOOLS, type Tool } from "@chainsafe/x402-example-one-job-catalog";
 import express, { type Express, type Request } from "express";
 
-import { MERCHANT, NETWORK } from "./deployment.ts";
+import { demoMode, facilitatorClientBaseUrl, HOST, MERCHANT_PARTY_ID, NETWORK } from "./config.ts";
+import { MERCHANT } from "./deployment.ts";
 import { facilitatorRouter } from "./facilitator.ts";
 import { readInput, type JobInput } from "./input.ts";
 import { signStandIn, STAND_IN_NOTE } from "./stand-in.ts";
 import { HANDLERS } from "./tools/registry.ts";
 
 export const TRACE_HEADER = "X-One-Job-Trace";
-
-const GATEWAY_INTERNAL_SECRET =
-  process.env.GATEWAY_INTERNAL_SECRET?.trim() ?? "dev-one-job-gateway-secret";
 
 for (const entry of TOOLS) {
   if (entry.live && HANDLERS[entry.tool] === undefined) {
@@ -35,14 +33,23 @@ interface Pending {
 }
 
 export function createApp(port: number): Express {
-  const facilitator = new FacilitatorClient(`http://127.0.0.1:${port}/facilitator`);
+  const isDemo = demoMode();
+  const facilitator = new FacilitatorClient(facilitatorClientBaseUrl(port));
   const pending = new WeakMap<Request, Pending>();
   const app = express();
   app.use(express.json({ limit: "4mb" }));
-  app.use("/facilitator", facilitatorRouter());
+
+  if (isDemo) {
+    app.use("/facilitator", facilitatorRouter());
+  }
 
   app.get("/health", (_req, res) => {
-    res.json({ ok: true, service: "one-job-api" });
+    res.json({
+      ok: true,
+      service: "one-job-api",
+      demoMode: isDemo,
+      merchant: MERCHANT_PARTY_ID,
+    });
   });
 
   app.get("/v1/:tool/source", (req, res) => {
@@ -60,51 +67,16 @@ export function createApp(port: number): Express {
     });
   });
 
-  app.post("/v1/:tool/exec", async (req, res) => {
-    if (req.get("x-one-job-gateway") !== GATEWAY_INTERNAL_SECRET) {
-      res.status(403).json({ error: "Forbidden." });
-      return;
-    }
-    const tool = findTool(toolId(req));
-    if (!tool) {
-      res.status(404).json({ error: "Unknown tool." });
-      return;
-    }
-    const input = readInput(req.body, NEEDS_OTHER.has(tool.tool));
-    if ("error" in input) {
-      res.status(400).json({ error: input.error });
-      return;
-    }
-    const handler = HANDLERS[tool.tool];
-    if (!handler) {
-      res.status(500).json({ error: "No handler for this tool." });
-      return;
-    }
-    try {
-      const result = await Promise.resolve(handler.run(input));
-      res.setHeader(
-        TRACE_HEADER,
-        Buffer.from(
-          JSON.stringify({
-            prepaid: true,
-            note: "Spent bulk quota on the gateway; no per-call 402 on this request.",
-          }),
-        ).toString("base64"),
-      );
-      res.json({ result });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "The job failed." });
-    }
-  });
-
-  app.post("/demo/sign", (req, res) => {
-    const accepts = readAccepts(req.body);
-    if (!accepts) {
-      res.status(400).json({ error: "Send the 402 body, with accepts." });
-      return;
-    }
-    res.json({ paymentSignature: signStandIn(accepts), note: STAND_IN_NOTE });
-  });
+  if (isDemo) {
+    app.post("/demo/sign", (req, res) => {
+      const accepts = readAccepts(req.body);
+      if (!accepts) {
+        res.status(400).json({ error: "Send the 402 body, with accepts." });
+        return;
+      }
+      res.json({ paymentSignature: signStandIn(accepts), note: STAND_IN_NOTE });
+    });
+  }
 
   app.post(
     "/v1/:tool",
@@ -155,8 +127,8 @@ export function createApp(port: number): Express {
         TRACE_HEADER,
         Buffer.from(
           JSON.stringify({
-            standIn: true,
-            note: STAND_IN_NOTE,
+            standIn: isDemo,
+            note: isDemo ? STAND_IN_NOTE : undefined,
             verify: req.x402?.verify ?? null,
             settle: req.x402?.settle ?? null,
           }),
@@ -169,11 +141,11 @@ export function createApp(port: number): Express {
   return app;
 }
 
-export function listen(app: Express, port: number): Promise<{ close: () => Promise<void> }> {
+export function listen(app: Express, port: number, host: string = HOST): Promise<{ close: () => Promise<void> }> {
   const server: Server = createServer({ maxHeaderSize: 1024 * 1024 }, app);
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => {
+    server.listen(port, host, () => {
       resolve({
         close: () =>
           new Promise((res, rej) => {
@@ -188,7 +160,7 @@ function atomicCents(cents: number): string {
   const whole = Math.trunc(cents / 100);
   const frac = String(cents % 100).padStart(2, "0");
   const atomic = ledgerToAtomic(`${whole}.${frac}`, WIRE_DECIMALS);
-  if (atomic === null) throw new Error(`one-job: ${cents} cents is not a Canton Coin amount`);
+  if (atomic === null) throw new Error(`one-job: ${cents} cents is not a Canton amount`);
   return atomic.toString();
 }
 

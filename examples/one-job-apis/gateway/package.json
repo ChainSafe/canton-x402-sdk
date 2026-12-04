@@ -10,7 +10,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@canton-network/wallet-sdk": "^1.6.0",
+    "@chainsafe/x402-core": "workspace:^",
     "@chainsafe/x402-example-one-job-catalog": "workspace:^",
+    "@chainsafe/x402-server-sdk": "workspace:^",
     "@simplewebauthn/server": "^13.1.1",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.5",

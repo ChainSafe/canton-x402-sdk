@@ -5,10 +5,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { LOCALNET_NETWORK, type SupportedResponse } from "@chainsafe/x402-core";
+import type { SupportedResponse } from "@chainsafe/x402-core";
 
-export const NETWORK = LOCALNET_NETWORK;
-export const MERCHANT = "one-job::1220demo";
+import { MERCHANT_PARTY_ID, NETWORK } from "./config.ts";
+
+export { NETWORK };
+export const MERCHANT = MERCHANT_PARTY_ID;
 export const FEE_PAYER = "one-job-facilitator::1220fee";
 export const SYNCHRONIZER = "one-job-sync::1220sync";
 export const DSO = "one-job-dso::1220dso";

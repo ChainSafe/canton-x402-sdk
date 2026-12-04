@@ -64,7 +64,9 @@ export function JobStage({
       if (!body.text.trim()) throw new Error("Add some input first.");
       if (NEEDS_OTHER.has(tool.tool) && !other.trim()) throw new Error("This job needs the second field too.");
       const paid = await executeJob(tool.tool, body, quota, perCall);
-      setReceipt(paid.receipt);
+      setReceipt(
+        paid.usedQuota ? { ...paid.receipt, billing: "prepaid" as const } : paid.receipt,
+      );
       setResult(JSON.stringify(paid.result, null, 2));
       setTrace(paid.trace);
       setRuns((n) => n + 1);
@@ -171,7 +173,9 @@ export function JobStage({
                       <span>{receipt.tool}</span>
                     </p>
                     <p className="receipt-amount">
-                      {receipt.billing === "prepaid" ? "1 call from your pack" : centsLabel(receipt.cents)}
+                      {receipt.billing === "prepaid"
+                        ? "1 pack call · full x402 on merchant"
+                        : centsLabel(receipt.cents)}
                     </p>
                     <dl className="receipt-meta">
                       <div>

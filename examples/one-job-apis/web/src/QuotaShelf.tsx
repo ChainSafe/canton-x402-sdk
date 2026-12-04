@@ -40,7 +40,7 @@ export function QuotaShelf({ me, onChange }: { me: Me | null; onChange: () => vo
         <p className="quota-balance">
           {me.prepaidCalls ? (
             <>
-              <strong>{me.prepaidCalls}</strong> prepaid calls left — jobs run without a passkey each time.
+              <strong>{me.prepaidCalls}</strong> prepaid calls left — skip passkey; each run still 402 → settle on the merchant.
             </>
           ) : (
             <>No prepaid calls. Buy a pack once, then skip micro-payments until it runs out.</>

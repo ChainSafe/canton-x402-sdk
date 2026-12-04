@@ -4,7 +4,13 @@
     "baseUrl": ".",
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "types": ["node"]
+    "types": ["node"],
+    "skipLibCheck": true,
+    "paths": {
+      "@chainsafe/x402-core": ["../../../packages/x402-core/src/index.ts"],
+      "@chainsafe/x402-client": ["../../../packages/x402-client/src/index.ts"],
+      "@chainsafe/x402-server-sdk": ["../../../packages/x402-server-sdk/src/index.ts"]
+    }
   },
   "include": ["src"]
 }

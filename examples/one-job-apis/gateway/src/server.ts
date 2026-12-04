@@ -11,11 +11,12 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 
 import { findTool } from "@chainsafe/x402-example-one-job-catalog";
 
-import { DAILY_CAP_CENTS, PORT, PUBLIC_ORIGIN, SESSION_SECRET, oauthReady } from "./config.ts";
+import { DAILY_CAP_CENTS, HOST, PORT, PUBLIC_ORIGIN, SESSION_SECRET, oauthReady } from "./config.ts";
+import { paymentBackend } from "./payer.ts";
 import { assertOauthConfigured, googleAuthUrl, googleUserFromCallback } from "./google.ts";
 import { publicTasks, runTask, type AgentEvent } from "./agent.ts";
 import { packById, QUOTA_PACKS } from "./quota.ts";
-import { invokeMerchant, invokeMerchantPrepaid } from "./pay.ts";
+import { invokeMerchant } from "./pay.ts";
 import { recordSale, tillSnapshot, tillStream } from "./till.ts";
 import {
   addPrepaidCalls,
@@ -70,6 +71,7 @@ app.get("/health", (_req, res) => {
     ok: true,
     oauth: oauthReady(),
     devLogin: process.env.ALLOW_DEV_LOGIN === "1",
+    payment: paymentBackend(),
   });
 });
 
@@ -248,58 +250,46 @@ app.post("/v1/:tool/pay", requireUser, async (req, res) => {
   const payPerCall = req.body?.payPerCall === true;
   const quotaLeft = prepaidCallsFor(userId);
 
-  if (quotaLeft > 0 && !payPerCall) {
-    try {
-      const paid = await invokeMerchantPrepaid(toolId, body);
-      if (!consumePrepaidCall(userId)) {
-        res.status(409).json({ error: "Quota ran out before this call could finish." });
-        return;
-      }
-      recordSale({
-        tool: toolId,
-        cents: 0,
-        caller: "person",
-        payer: payerLabel(userId, "person"),
-        transaction: paid.receipt.transaction,
+  const skipPasskey = quotaLeft > 0 && !payPerCall;
+
+  if (!skipPasskey) {
+    const challenge = req.session.webauthnChallenge;
+    const assertion = req.body?.assertion as AuthenticationResponseJSON | undefined;
+    if (!challenge || !assertion) {
+      res.status(400).json({
+        error:
+          quotaLeft > 0
+            ? "No prepaid calls left for this path — passkey required, or buy another pack."
+            : "Place your finger first (payment approval missing).",
       });
-      res.json({ ...paid, prepaidCalls: prepaidCallsFor(userId) });
       return;
+    }
+
+    try {
+      await verifyAuthentication(userId, assertion, challenge);
+      delete req.session.webauthnChallenge;
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : "Call failed." });
+      res.status(401).json({ error: err instanceof Error ? err.message : "Fingerprint check failed." });
       return;
     }
   }
 
-  const challenge = req.session.webauthnChallenge;
-  const assertion = req.body?.assertion as AuthenticationResponseJSON | undefined;
-  if (!challenge || !assertion) {
-    res.status(400).json({
-      error:
-        quotaLeft > 0
-          ? "No prepaid calls left for this path — passkey required, or buy another pack."
-          : "Place your finger first (payment approval missing).",
-    });
-    return;
-  }
-
-  try {
-    await verifyAuthentication(userId, assertion, challenge);
-    delete req.session.webauthnChallenge;
-  } catch (err) {
-    res.status(401).json({ error: err instanceof Error ? err.message : "Fingerprint check failed." });
-    return;
-  }
-
   const cents = findTool(toolId)?.cents ?? 1;
-  const budget = canSpend(userId, cents, DAILY_CAP_CENTS);
-  if (!budget.ok) {
-    res.status(429).json({ error: budget.reason });
-    return;
+  if (!skipPasskey) {
+    const budget = canSpend(userId, cents, DAILY_CAP_CENTS);
+    if (!budget.ok) {
+      res.status(429).json({ error: budget.reason });
+      return;
+    }
   }
 
   try {
     const paid = await invokeMerchant(toolId, body);
-    recordSpend(userId, cents);
+    if (skipPasskey && !consumePrepaidCall(userId)) {
+      res.status(409).json({ error: "Quota ran out before this call could finish." });
+      return;
+    }
+    if (!skipPasskey) recordSpend(userId, cents);
     recordSale({
       tool: toolId,
       cents,
@@ -307,7 +297,7 @@ app.post("/v1/:tool/pay", requireUser, async (req, res) => {
       payer: payerLabel(userId, "person"),
       transaction: paid.receipt.transaction,
     });
-    res.json({ ...paid, prepaidCalls: prepaidCallsFor(userId) });
+    res.json({ ...paid, prepaidCalls: prepaidCallsFor(userId), usedQuota: skipPasskey });
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : "Payment failed." });
   }
@@ -388,6 +378,6 @@ function payerLabel(userId: string, caller: "person" | "agent"): string {
   return caller === "agent" ? `agent of ${who}` : who;
 }
 
-createServer(app).listen(PORT, "127.0.0.1", () => {
-  console.log(`[one-job-gateway] http://127.0.0.1:${PORT} (public ${PUBLIC_ORIGIN})`);
+createServer(app).listen(PORT, HOST, () => {
+  console.log(`[one-job-gateway] http://${HOST}:${PORT} (public ${PUBLIC_ORIGIN}, payment ${paymentBackend()})`);
 });

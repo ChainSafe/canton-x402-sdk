@@ -92,9 +92,11 @@ export interface PayResult {
   };
   trace: Record<string, unknown>;
   prepaidCalls?: number;
+  /** True when passkey was skipped but merchant still ran full 402 → settle. */
+  usedQuota?: boolean;
 }
 
-/** Uses prepaid quota when available; otherwise passkey + x402 per call. */
+/** Prepaid quota skips passkey only; merchant always runs full x402. */
 export async function executeJob(
   tool: string,
   body: { text: string; other?: string },

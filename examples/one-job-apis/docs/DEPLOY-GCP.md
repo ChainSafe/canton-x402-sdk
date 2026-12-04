@@ -1,3 +1,7 @@
+# Deploy on Google Cloud (legacy notes)
+
+**Hosting seam (processes, env, payment flow):** use **[../README.md](../README.md)** — especially *Infrastructure seam*. This file is optional GCP-specific colour, not the canonical handoff.
+
 # Deploy on Google Cloud (martin@chainsafe.io)
 
 **WebAuthn does not run on GCS.** GCS is for static files only. The stack is:
